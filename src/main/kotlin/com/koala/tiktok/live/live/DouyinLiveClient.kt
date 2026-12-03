@@ -418,6 +418,90 @@ class DouyinLiveClient(
                 logger.info("[房间同步] key={}, version={}, payloadBytes={}", message.syncKey, message.version, message.payload.size())
             }
 
+            "WebcastLinkMessage" -> {
+                val message = LiveProto.LinkMessage.parseFrom(item.payload)
+                logger.info("[连线] messageType={}, linkerId={}, scene={}", message.messageType, message.linkerId, message.scene)
+            }
+
+            "WebcastBattleStatusMessage" -> {
+                val message = LiveProto.BattleStatusMessage.parseFrom(item.payload)
+                val status = when (message.status) {
+                    1 -> "开始"
+                    2 -> "惩罚"
+                    3 -> "结束"
+                    else -> "状态 ${message.status}"
+                }
+                logger.info("[PK {}] battleId={}, duration={}s, punishDuration={}s", status, message.battleId, message.duration, message.punishDuration)
+            }
+
+            "WebcastBattleAuxiliaryMessage" -> {
+                val message = LiveProto.BattleAuxiliaryMessage.parseFrom(item.payload)
+                val content =
+                    when {
+                        message.hasReplyContent() -> message.replyContent.replyString
+                        message.hasCloseContent() -> message.closeContent.closeContent
+                        message.hasInviteContent() -> message.inviteContent.inviteString
+                        message.hasSwitchContent() -> message.switchContent.switchString
+                        else -> message.lynxData
+                    }
+                if (content.isNotBlank()) logger.info("[PK 玩法] type={}, {}", message.type, content)
+            }
+
+            "LinkMicMethod", "WebcastLinkMicMethod" -> {
+                val message = LiveProto.LinkMicMethod.parseFrom(item.payload)
+                if (message.messageType !in setOf(100L, 202L)) {
+                    logger.info(
+                        "[连麦] messageType={}, fanTicket={}, totalFanTicket={}, duration={}s",
+                        message.messageType,
+                        message.fanTicket,
+                        message.totalLinkmicFanTicket,
+                        message.duration,
+                    )
+                }
+            }
+
+            "LinkMicArmiesMethod", "WebcastLinkMicArmiesMethod" -> {
+                val message = LiveProto.LinkMicArmiesMethod.parseFrom(item.payload)
+                logger.info("[PK 战队] {} 个主播战队", message.userArmiesMapMap.size)
+            }
+
+            "LinkMicBattleMethod", "WebcastLinkMicBattleMethod" -> {
+                val message = LiveProto.LinkMicBattleMethod.parseFrom(item.payload)
+                logger.info(
+                    "[PK] battleId={}, {} 位参战主播，由 {} 发起",
+                    message.battleSettings.battleId,
+                    message.userInfosMap.size,
+                    message.battleSettings.initiatorId,
+                )
+            }
+
+            "LinkMicBattleFinishMethod", "WebcastLinkMicBattleFinishMethod" -> {
+                val message = LiveProto.LinkMicBattleFinishMethod.parseFrom(item.payload)
+                val scores = message.battleScoresList.joinToString(" │ ") { "${it.userId}: ${it.score}" }
+                logger.info("[PK 结束分数] {}", scores)
+                if (message.battleSettings.lynxData.isNotBlank()) {
+                    logger.info("[PK 结束信息] {}", message.battleSettings.lynxData)
+                }
+            }
+
+            "WebcastGroupLiveMemberChangeMessage" -> {
+                val message = LiveProto.GroupLiveMemberChangeMessage.parseFrom(item.payload)
+                val members = message.membersList.joinToString(" │ ") { "${it.user.nickname}(${it.user.id}) ${it.score}" }
+                logger.info("[团播] 主播成员 {}", members)
+            }
+
+            "WebcastGroupLiveGiftRecipientRecommendMessage" -> {
+                val message = LiveProto.GroupLiveGiftRecipientRecommendMessage.parseFrom(item.payload)
+                logger.info("[团播] 赠礼建议主播 {}", message.recipientUserId)
+            }
+
+            "WebcastGroupLiveContainerChangeMessage" -> {
+                val message = LiveProto.GroupLiveContainerChangeMessage.parseFrom(item.payload)
+                message.dataList.forEach {
+                    logger.info("[团播] container type={}, payload={}", it.type, it.containerPayload)
+                }
+            }
+
             else -> {}
         }
     }

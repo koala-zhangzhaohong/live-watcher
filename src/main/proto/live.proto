@@ -550,3 +550,164 @@ message RoomDataSyncMessage {
     bytes payload = 5;
     string bizLogID = 6;
 }
+
+message LinkMessage {
+    Common common = 1;
+    int64 messageType = 2;
+    int64 linkerId = 3;
+    int64 scene = 4;
+    string extra = 200;
+}
+
+message BattleStatusMessage {
+    Common common = 1;
+    string channelId = 2;
+    string battleId = 3;
+    int32 status = 4;
+    int32 scene = 5;
+    int32 duration = 6;
+    int32 punishDuration = 7;
+    string startTimeMs = 8;
+    string endTimeMs = 9;
+}
+
+message BattleAuxiliaryMessage {
+    Common common = 1;
+    int32 type = 2;
+    InviteContent inviteContent = 3;
+    ReplyContent replyContent = 4;
+    SwitchContent switchContent = 5;
+    CloseContent closeContent = 6;
+    string lynxData = 9;
+
+    message InviteContent {
+        string inviteString = 1;
+        string title = 3;
+    }
+
+    message ReplyContent {
+        string replyString = 1;
+        string ruleContent = 4;
+    }
+
+    message SwitchContent {
+        string switchString = 1;
+        string title = 2;
+    }
+
+    message CloseContent {
+        string closeContent = 1;
+    }
+}
+
+message LinkMicMethod {
+    Common common = 1;
+    int64 messageType = 2;
+    int64 fanTicket = 6;
+    int64 totalLinkmicFanTicket = 7;
+    int64 channelId = 8;
+    int64 startTime = 15;
+    int64 duration = 16;
+    int64 matchType = 18;
+    bool win = 19;
+    string prompts = 20;
+    int64 toUserId = 21;
+    int64 fromUserId = 24;
+    string tips = 25;
+    int64 startTimeMs = 26;
+    int64 fromRoomId = 28;
+}
+
+message LinkMicArmiesMethod {
+    Common common = 1;
+    map<int64, UserArmies> userArmiesMap = 2;
+
+    message UserArmies {
+        repeated UserArmy userArmies = 1;
+
+        message UserArmy {
+            int64 userId = 1;
+            int64 score = 2;
+            string nickname = 3;
+        }
+    }
+}
+
+message LinkMicBattleMethod {
+    Common common = 1;
+    BattleSettings battleSettings = 2;
+    map<int64, BattleUserInfo> userInfos = 6;
+    int32 battleType = 8;
+    int32 battleScene = 16;
+}
+
+message LinkMicBattleFinishMethod {
+    Common common = 1;
+    BattleSettings battleSettings = 2;
+    repeated BattleScore battleScores = 4;
+    int32 endReason = 8;
+    string cutShortPrompt = 9;
+    string cutShortToast = 10;
+}
+
+message BattleSettings {
+    int64 battleId = 1;
+    int64 startTimeMs = 2;
+    int64 duration = 3;
+    string theme = 4;
+    int64 channelId = 5;
+    int64 punishDuration = 15;
+    int64 initiatorId = 34;
+    string lynxData = 38;
+}
+
+message BattleScore {
+    int32 score = 1;
+    int64 userId = 2;
+    int32 rankBonusScore = 3;
+    int32 weeklyRank = 4;
+    int32 winningStreak = 5;
+}
+
+message BattleUserInfo {
+    User user = 1;
+    BattleConsecutiveRecordInfo consecutiveRecord = 3;
+    string roomId = 13;
+}
+
+message BattleConsecutiveRecordInfo {
+    int32 battleResultType = 1;
+    int64 consecutiveCount = 2;
+}
+
+message GroupLiveMemberChangeMessage {
+    Common common = 1;
+    repeated GroupLiveMemberInfo members = 2;
+}
+
+message GroupLiveMemberInfo {
+    User user = 1;
+    int64 score = 2;
+    bool showScore = 3;
+}
+
+message GroupLiveGiftRecipientRecommendMessage {
+    Common common = 1;
+    int64 recipientUserId = 2;
+    int64 changeReasonEnum = 3;
+    map<string, string> extra = 4;
+}
+
+message GroupLiveContainerChangeMessage {
+    repeated GroupLiveContainerData data = 1;
+    Common common = 2;
+    string extra = 3;
+}
+
+message GroupLiveContainerData {
+    int32 type = 1;
+    int64 priority = 2;
+    string containerPayload = 3;
+    string position = 4;
+    string url = 5;
+}
