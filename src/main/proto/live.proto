@@ -551,6 +551,85 @@ message RoomDataSyncMessage {
     string bizLogID = 6;
 }
 
+message RoomLinkMicSyncData {
+    repeated RoomLinkMicSyncUser linkedUsers = 1;
+}
+
+message RoomLinkMicSyncUser {
+    User user = 1;
+    int32 linkType = 5;
+    int32 silenceStatus = 7;
+    Content content = 11;
+
+    message Content {
+        LinkmicContent linkmicContent = 2;
+    }
+
+    message LinkmicContent {
+        string hostName = 9;
+    }
+}
+
+message LotteryInfoSyncData {
+    int64 lotteryId = 1;
+    int64 luckyCount = 2;
+    int64 candidateTotalCount = 3;
+    int64 lotteryType = 5;
+    int64 prizeCount = 6;
+    int64 startTime = 7;
+    int64 drawTime = 8;
+}
+
+message HighlightContainerSyncData {
+    repeated HighlightSyncItem highlightItems = 1;
+    int64 syncVersion = 2;
+}
+
+message HighlightSyncItem {
+    int64 itemId = 1;
+    int64 version = 2;
+    int64 endTime = 3;
+    int32 dataType = 100;
+    HighlightCommentData commentData = 104;
+}
+
+message HighlightCommentData {
+    string scene = 1;
+    int64 chatId = 2;
+    string content = 3;
+    string nickName = 4;
+    int64 commenterId = 5;
+    int64 msgId = 6;
+}
+
+message DoubleLikeSyncData {
+    DoubleLikeDetail doubleLikeStatus = 1;
+    Text selfDisplayText = 2;
+    Text normalDisplayText = 3;
+
+    message DoubleLikeDetail {
+        bool doubleFlag = 1;
+        int32 seqId = 2;
+        int32 renewalsNum = 3;
+        int32 triggersNum = 4;
+    }
+}
+
+message PreviewPromotionSyncData {
+    string text = 2;
+    int64 type = 4;
+    LuckyMoneySyncData luckyMoney = 6;
+
+    message LuckyMoneySyncData {
+        int64 boxId = 1;
+        int64 startAt = 2;
+        int64 delaySeconds = 3;
+        int64 displayEndAt = 4;
+        int64 status = 5;
+        string text = 6;
+    }
+}
+
 message LinkMessage {
     Common common = 1;
     int64 messageType = 2;

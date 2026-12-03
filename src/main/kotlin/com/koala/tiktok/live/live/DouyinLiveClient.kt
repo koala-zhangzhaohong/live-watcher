@@ -415,7 +415,7 @@ class DouyinLiveClient(
 
             "WebcastRoomDataSyncMessage" -> {
                 val message = LiveProto.RoomDataSyncMessage.parseFrom(item.payload)
-                logger.info("[房间同步] key={}, version={}, payloadBytes={}", message.syncKey, message.version, message.payload.size())
+                handleRoomDataSync(message)
             }
 
             "WebcastLinkMessage" -> {
@@ -503,6 +503,83 @@ class DouyinLiveClient(
             }
 
             else -> {}
+        }
+    }
+
+    private fun handleRoomDataSync(message: LiveProto.RoomDataSyncMessage) {
+        val syncKey = message.syncKey
+        val payload = message.payload
+        when (syncKey) {
+            "InteractEffectSyncData", "RoomLinkmicMicDisplayInfoSyncData" -> {
+                logger.debug("[房间同步] 忽略同步数据 key={}, version={}", syncKey, message.version)
+            }
+
+            "RoomLinkMicSyncData" -> {
+                val sync = LiveProto.RoomLinkMicSyncData.parseFrom(payload)
+                val users = sync.linkedUsersList.joinToString(" │ ") { user ->
+                    buildString {
+                        append(user.user.nickname)
+                        append("(")
+                        append(user.user.id)
+                        append(")")
+                        when (user.linkType) {
+                            1 -> append(" 视频连线")
+                            2 -> append(" 语音连线")
+                        }
+                        if (user.content.hasLinkmicContent() && user.content.linkmicContent.hostName.isNotBlank()) {
+                            append(" ")
+                            append(user.content.linkmicContent.hostName)
+                        }
+                        if (user.silenceStatus == 1) append(" 静音")
+                    }
+                }
+                logger.info("[连线状态同步] {} 位连线用户：{}", sync.linkedUsersCount, users)
+            }
+
+            "LotteryInfoSyncData" -> {
+                val sync = LiveProto.LotteryInfoSyncData.parseFrom(payload)
+                if (sync.lotteryType == 1L) {
+                    logger.info(
+                        "[福袋同步] {} 个，{} 钻，{} 人参与，开始={}，开奖={}",
+                        sync.luckyCount,
+                        sync.prizeCount,
+                        sync.candidateTotalCount,
+                        sync.startTime,
+                        sync.drawTime,
+                    )
+                } else {
+                    logger.debug("[房间同步] key={}, version={}, payloadBytes={}", syncKey, message.version, payload.size())
+                }
+            }
+
+            "HighlightContainerSyncData" -> {
+                val sync = LiveProto.HighlightContainerSyncData.parseFrom(payload)
+                sync.highlightItemsList
+                    .filter { it.dataType == 4 }
+                    .forEach { item ->
+                        val comment = item.commentData
+                        logger.info("[置顶评论同步] {}：{}", comment.nickName, comment.content)
+                    }
+            }
+
+            "DoubleLikeSyncData" -> {
+                val sync = LiveProto.DoubleLikeSyncData.parseFrom(payload)
+                val text = sync.normalDisplayText.defaultPattern.ifBlank { sync.selfDisplayText.defaultPattern }
+                if (text.isNotBlank()) logger.info("[双倍点赞] {}", text)
+            }
+
+            "PreviewPromotionSyncData" -> {
+                val sync = LiveProto.PreviewPromotionSyncData.parseFrom(payload)
+                if (sync.type == 2L && sync.luckyMoney.text.isNotBlank()) {
+                    logger.info("[红包信息同步] {}", sync.luckyMoney.text)
+                } else if (sync.text.isNotBlank()) {
+                    logger.info("[房间预告同步] {}", sync.text)
+                }
+            }
+
+            else -> {
+                logger.info("[房间同步] key={}, version={}, payloadBytes={}", syncKey, message.version, payload.size())
+            }
         }
     }
 
