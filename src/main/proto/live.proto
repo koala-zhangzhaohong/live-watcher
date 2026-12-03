@@ -318,3 +318,235 @@ message RoomIntroMessage {
     int64 style = 3;
     string intro = 4;
 }
+
+message LuckyBoxMessage {
+    Common common = 1;
+    int64 diamondCount = 2;
+    int64 boxId = 3;
+    int64 sendTime = 4;
+    int64 delayTime = 5;
+    int64 boxType = 6;
+    string title = 7;
+    User user = 12;
+}
+
+message PreviewCjRpMessage {
+    CjRp cjrp = 1;
+    Common common = 2;
+
+    message CjRp {
+        string rpOrderNo = 1;
+        int64 sendTime = 2;
+        int64 expireTime = 3;
+        int64 displayDelaySeconds = 4;
+        int64 status = 5;
+        string currency = 6;
+        string icon = 7;
+        string text = 8;
+        int64 totalAmount = 9;
+        int64 leftAmount = 10;
+        int64 totalNum = 11;
+        int64 leftNum = 12;
+    }
+}
+
+message LuckyBoxRewardMessage {
+    Common common = 1;
+    int64 boxId = 2;
+    string boxIdStr = 3;
+    repeated string rewardedUserId = 4;
+    repeated string rewardedDetail = 5;
+    int64 rewardMessageType = 6;
+}
+
+message LotteryEventNewMessage {
+    Common common = 1;
+    int64 lotteryId = 2;
+    int32 lotteryStatus = 3;
+    int64 lotteryStartTime = 4;
+    int64 lotteryDrawTime = 5;
+    int64 lotteryCurrentTime = 6;
+    repeated int32 conditions = 10;
+    map<string, string> extra = 11;
+    int64 prizeCount = 13;
+    int64 luckyCount = 14;
+    string awardName = 18;
+    string awardDescription = 19;
+    repeated LotteryCondition conditionsDetail = 21;
+}
+
+message LotteryCandidateEventMessage {
+    Common common = 1;
+    int64 lotteryId = 2;
+    int64 userId = 3;
+    bool participateSuccess = 4;
+    int64 version = 5;
+}
+
+message LotteryDrawResultEventMessage {
+    Common common = 1;
+    int64 lotteryId = 2;
+    repeated int64 userIds = 3;
+    string extra = 4;
+}
+
+message LotteryCondition {
+    int64 conditionId = 1;
+    int32 type = 2;
+    string content = 3;
+    int32 status = 4;
+    string description = 5;
+    int64 giftId = 6;
+    int64 giftCount = 7;
+    string giftName = 8;
+    int64 needDiamondCount = 9;
+    int64 minFansLevel = 10;
+}
+
+message ScreenChatMessage {
+    Common common = 1;
+    User user = 2;
+    int64 screenChatType = 3;
+    string content = 4;
+    int64 priority = 5;
+}
+
+message PrivilegeScreenChatMessage {
+    Common common = 1;
+    User user = 2;
+    string content = 3;
+    int64 style = 5;
+}
+
+message AudioChatMessage {
+    Common common = 1;
+    User user = 2;
+    string content = 3;
+    string audioUrl = 4;
+    int64 audioDuration = 5;
+}
+
+message ToastMessage {
+    Common common = 1;
+    string content = 2;
+}
+
+message CommonToastMessage {
+    Common common = 1;
+    string content = 2;
+}
+
+message RoomCommentTopicMessage {
+    Common common = 1;
+    repeated ChatItem commentTopicChatList = 4;
+
+    message ChatItem {
+        int64 type = 1;
+        int64 msgId = 2;
+        string featuredChat = 3;
+        int64 eventTime = 4;
+        string guideText = 5;
+    }
+}
+
+message HotChatMessage {
+    Common common = 1;
+    string title = 2;
+    string content = 3;
+    repeated int64 num = 4;
+    int64 duration = 5;
+}
+
+message RoomNotifyMessage {
+    Common common = 1;
+}
+
+message RoomMessage {
+    Common common = 1;
+    string content = 2;
+}
+
+message NotifyEffectMessage {
+    Common common = 1;
+    Text text = 3;
+}
+
+message InRoomBannerMessage {
+    Common common = 1;
+    string extra = 2;
+    int32 position = 3;
+    int32 actionType = 4;
+    string containerUrl = 5;
+    string lynxContainerUrl = 6;
+    int32 containerType = 7;
+    int32 opType = 8;
+    string lynxContainerUrlV2 = 9;
+}
+
+message RoomStreamAdaptationMessage {
+    Common common = 1;
+    int32 adaptationType = 2;
+    float adaptationHeightRatio = 3;
+    float adaptationBodyCenterRatio = 4;
+    float adaptationContentTopRatio = 5;
+    float adaptationContentBottomRatio = 6;
+}
+
+message TaskCenterEntranceMessage {
+    Common common = 1;
+    string extra = 4;
+}
+
+message RoomIndicatorMessage {
+    Common common = 1;
+    int64 bizType = 2;
+    int64 status = 3;
+}
+
+message ProfileViewMessage {
+    Common common = 1;
+    Text title = 2;
+    Text subTitle = 3;
+    int64 showDuration = 4;
+    int32 source = 5;
+}
+
+message ItemShareMessage {
+    Common common = 1;
+    Text shareText = 3;
+    map<string, string> trackingParams = 30;
+}
+
+message HighlightComment {
+    Common common = 1;
+    int64 id = 2;
+    int64 eventTime = 3;
+    int64 commentMsgId = 4;
+    int32 reviewResult = 5;
+    string reviewComment = 6;
+    string content = 7;
+    User user = 8;
+    int32 actionType = 9;
+    int64 msgTime = 10;
+    int64 endTime = 11;
+    int32 countdownStyle = 12;
+    int32 trigger = 13;
+    int64 operatorId = 14;
+    string operatorNickname = 15;
+}
+
+message AnchorLinkmicSilenceMessage {
+    Common common = 1;
+    int32 silenceAction = 2;
+    string fromUserId = 3;
+    string toUserId = 4;
+}
+
+message RoomDataSyncMessage {
+    Common common = 1;
+    int64 roomID = 2;
+    string syncKey = 3;
+    int64 version = 4;
+    bytes payload = 5;
+    string bizLogID = 6;
+}

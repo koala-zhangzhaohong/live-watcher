@@ -258,6 +258,166 @@ class DouyinLiveClient(
                 if (message.intro.isNotBlank()) logger.info("[直播间介绍] {}", message.intro)
             }
 
+            "WebcastLuckyBoxMessage" -> {
+                val message = LiveProto.LuckyBoxMessage.parseFrom(item.payload)
+                logger.info("[红包] {} 送出红包，价值 {}，标题：{}", message.user.nickname, message.diamondCount, message.title)
+            }
+
+            "WebcastPreviewCjRpMessage" -> {
+                val message = LiveProto.PreviewCjRpMessage.parseFrom(item.payload)
+                val redPacket = message.cjrp
+                logger.info(
+                    "[红包] {} 剩余 {}/{} 个，价值 {}/{}({})，有效期 {}~{}",
+                    redPacket.text,
+                    redPacket.leftNum,
+                    redPacket.totalNum,
+                    redPacket.leftAmount,
+                    redPacket.totalAmount,
+                    redPacket.currency,
+                    redPacket.sendTime,
+                    redPacket.expireTime,
+                )
+            }
+
+            "WebcastLuckyBoxRewardMessage" -> {
+                val message = LiveProto.LuckyBoxRewardMessage.parseFrom(item.payload)
+                logger.info("[红包中奖结果] {} 人中奖：{}", message.rewardedUserIdCount, message.rewardedUserIdList.joinToString(" │ "))
+            }
+
+            "WebcastLotteryEventNewMessage" -> {
+                val message = LiveProto.LotteryEventNewMessage.parseFrom(item.payload)
+                logger.info(
+                    "[福袋] {} 个，{} {}，开奖时间 {}，参与条件数 {}",
+                    message.luckyCount,
+                    message.prizeCount,
+                    message.awardName,
+                    message.lotteryDrawTime,
+                    message.conditionsDetailCount,
+                )
+            }
+
+            "WebcastLotteryCandidateEventMessage" -> {
+                val message = LiveProto.LotteryCandidateEventMessage.parseFrom(item.payload)
+                if (message.participateSuccess) {
+                    logger.info("[福袋] 成功参与福袋 {}", message.lotteryId)
+                }
+            }
+
+            "WebcastLotteryDrawResultEventMessage" -> {
+                val message = LiveProto.LotteryDrawResultEventMessage.parseFrom(item.payload)
+                logger.info("[福袋抽奖结果] {} 人中奖：{}", message.userIdsCount, message.userIdsList.joinToString(" │ "))
+            }
+
+            "WebcastScreenChatMessage" -> {
+                val message = LiveProto.ScreenChatMessage.parseFrom(item.payload)
+                logger.info("[飘屏 {}] {}：{}", message.screenChatType, message.user.nickname, message.content)
+            }
+
+            "WebcastPrivilegeScreenChatMessage" -> {
+                val message = LiveProto.PrivilegeScreenChatMessage.parseFrom(item.payload)
+                logger.info("[高级飘屏 样式{}] {}：{}", message.style, message.user.nickname, message.content)
+            }
+
+            "WebcastAudioChatMessage" -> {
+                val message = LiveProto.AudioChatMessage.parseFrom(item.payload)
+                logger.info("[语音 {}ms] {}：{} ({})", message.audioDuration, message.user.nickname, message.content, message.audioUrl)
+            }
+
+            "WebcastToastMessage" -> {
+                val message = LiveProto.ToastMessage.parseFrom(item.payload)
+                logger.info("[弹出提示] {}", message.content)
+            }
+
+            "WebcastCommonToastMessage" -> {
+                val message = LiveProto.CommonToastMessage.parseFrom(item.payload)
+                logger.info("[弹出提示] {}", message.common.displayText.defaultPattern.ifBlank { message.content })
+            }
+
+            "WebcastRoomCommentTopicMessage" -> {
+                val message = LiveProto.RoomCommentTopicMessage.parseFrom(item.payload)
+                val topics = message.commentTopicChatListList
+                    .joinToString(" │ ") { "${it.guideText}：${it.featuredChat}" }
+                if (topics.isNotBlank()) logger.info("[话题] {}", topics)
+            }
+
+            "WebcastHotChatMessage" -> {
+                val message = LiveProto.HotChatMessage.parseFrom(item.payload)
+                val count = message.numList.lastOrNull()?.toString().orEmpty()
+                logger.info("[热聊话题] {}：\"{}\" ×{}", message.title, message.content, count)
+            }
+
+            "WebcastRoomNotifyMessage" -> {
+                val message = LiveProto.RoomNotifyMessage.parseFrom(item.payload)
+                logger.info("[直播间公告] {}", message.common.displayText.defaultPattern)
+            }
+
+            "WebcastRoomMessage" -> {
+                val message = LiveProto.RoomMessage.parseFrom(item.payload)
+                val text = message.common.displayText.defaultPattern.ifBlank { message.content }
+                if (text.isNotBlank()) logger.info("[直播间消息] {}", text)
+            }
+
+            "WebcastNotifyEffectMessage" -> {
+                val message = LiveProto.NotifyEffectMessage.parseFrom(item.payload)
+                if (message.text.defaultPattern.isNotBlank()) {
+                    logger.info("[特效公告] {}", message.text.defaultPattern)
+                }
+            }
+
+            "WebcastInRoomBannerMessage" -> {
+                val message = LiveProto.InRoomBannerMessage.parseFrom(item.payload)
+                logger.info("[播间横幅] position={}, actionType={}, extra={}", message.position, message.actionType, message.extra)
+            }
+
+            "WebcastRoomStreamAdaptationMessage" -> {
+                val message = LiveProto.RoomStreamAdaptationMessage.parseFrom(item.payload)
+                logger.info("[直播间适配] type={}, heightRatio={}", message.adaptationType, message.adaptationHeightRatio)
+            }
+
+            "WebcastTaskCenterEntranceMessage" -> {
+                val message = LiveProto.TaskCenterEntranceMessage.parseFrom(item.payload)
+                logger.info("[任务中心] {}", message.extra)
+            }
+
+            "WebcastRoomIndicatorMessage" -> {
+                val message = LiveProto.RoomIndicatorMessage.parseFrom(item.payload)
+                logger.info("[直播间加热] bizType={}, status={}", message.bizType, message.status)
+            }
+
+            "WebcastProfileViewMessage" -> {
+                val message = LiveProto.ProfileViewMessage.parseFrom(item.payload)
+                logger.info("[亲密度] {}{}", message.title.defaultPattern, message.subTitle.defaultPattern)
+            }
+
+            "WebcastItemShareMessage" -> {
+                val message = LiveProto.ItemShareMessage.parseFrom(item.payload)
+                logger.info("[分享内容] {}", message.shareText.defaultPattern)
+            }
+
+            "WebcastHighlightComment" -> {
+                val message = LiveProto.HighlightComment.parseFrom(item.payload)
+                when (message.actionType) {
+                    1 -> logger.info("[置顶评论] {}：{}", message.operatorNickname, message.content)
+                    2 -> logger.info("[置顶评论] {} 取消了置顶评论", message.operatorNickname)
+                    else -> logger.info("[置顶评论] actionType={}, content={}", message.actionType, message.content)
+                }
+            }
+
+            "WebcastAnchorLinkmicSilenceMessage" -> {
+                val message = LiveProto.AnchorLinkmicSilenceMessage.parseFrom(item.payload)
+                val action = when (message.silenceAction) {
+                    1 -> "静音"
+                    2 -> "取消静音"
+                    else -> "更新静音状态"
+                }
+                logger.info("[静音] {} 将 {} {}", message.fromUserId, message.toUserId, action)
+            }
+
+            "WebcastRoomDataSyncMessage" -> {
+                val message = LiveProto.RoomDataSyncMessage.parseFrom(item.payload)
+                logger.info("[房间同步] key={}, version={}, payloadBytes={}", message.syncKey, message.version, message.payload.size())
+            }
+
             else -> {}
         }
     }
