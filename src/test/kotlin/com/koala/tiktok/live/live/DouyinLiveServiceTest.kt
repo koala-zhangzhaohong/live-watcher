@@ -122,6 +122,18 @@ class DouyinLiveServiceTest {
         assertTrue(fixture.factory.created.single().stopped)
     }
 
+    @Test
+    fun `exposes the latest total fan tickets`() {
+        val fixture = fixture()
+        fixture.service.start("95182733153")
+        val client = fixture.factory.created.single()
+
+        client.totalFanTicketsValue = 12_345
+
+        assertEquals(12_345, fixture.service.room("95182733153")!!.totalFanTickets)
+        assertEquals(12_345, fixture.service.summary().rooms.single().totalFanTickets)
+    }
+
     private fun fixture(failStarts: Boolean = false): Fixture {
         val properties = DouyinLiveProperties(cookies = TEST_COOKIES, instanceId = "test-instance")
         val factory = RecordingLiveClientFactory(failStarts)
@@ -152,6 +164,7 @@ class DouyinLiveServiceTest {
     ) : LiveClient {
         @Volatile var started = false
         @Volatile var stopped = false
+        @Volatile var totalFanTicketsValue: Long? = null
 
         override fun start() {
             if (failStart) error("test start failure")
@@ -161,6 +174,8 @@ class DouyinLiveServiceTest {
         override fun stop() {
             stopped = true
         }
+
+        override fun totalFanTickets(): Long? = totalFanTicketsValue
 
         fun endLive() = onLiveEnded()
     }

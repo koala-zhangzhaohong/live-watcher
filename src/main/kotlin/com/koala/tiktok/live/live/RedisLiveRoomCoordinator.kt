@@ -27,6 +27,7 @@ class RedisLiveRoomCoordinator(
     private val failuresKey = "$prefix:room-failures"
     private val failureReasonsKey = "$prefix:room-failure-reasons"
     private val recordExpirationsKey = "$prefix:room-record-expirations"
+    private val fanTicketTotalsKey = "$prefix:room-fan-ticket-totals"
 
     init {
         require(properties.leaseSeconds > properties.reconcileSeconds) {
@@ -56,6 +57,7 @@ class RedisLiveRoomCoordinator(
         redis.opsForZSet().remove(activitiesKey, liveId)
         redis.opsForHash<String, String>().delete(failuresKey, liveId)
         redis.opsForHash<String, String>().delete(failureReasonsKey, liveId)
+        redis.opsForHash<String, String>().delete(fanTicketTotalsKey, liveId)
         redis.opsForZSet().remove(recordExpirationsKey, liveId)
         release(liveId)
         return removed
@@ -83,6 +85,24 @@ class RedisLiveRoomCoordinator(
                     ?: (System.currentTimeMillis() + properties.roomRetentionSeconds * 1000),
             )
         }
+    }
+
+    override fun fanTicketTotal(liveId: String): Long? =
+        redis.opsForHash<String, String>().get(fanTicketTotalsKey, liveId)?.toLongOrNull()
+
+    override fun updateFanTicketTotal(
+        liveId: String,
+        total: Long,
+    ) {
+        if (total <= 0) return
+        val current = fanTicketTotal(liveId) ?: 0
+        if (total > current) {
+            redis.opsForHash<String, String>().put(fanTicketTotalsKey, liveId, total.toString())
+        }
+    }
+
+    override fun clearFanTicketTotal(liveId: String) {
+        redis.opsForHash<String, String>().delete(fanTicketTotalsKey, liveId)
     }
 
     override fun inactivityTimeoutSeconds(): Long {
@@ -136,7 +156,7 @@ class RedisLiveRoomCoordinator(
     override fun purgeExpiredRooms(): Set<String> =
         redis.execute(
             PURGE_RECORDS_SCRIPT,
-            listOf(roomsKey, activitiesKey, failuresKey, failureReasonsKey, recordExpirationsKey),
+            listOf(roomsKey, activitiesKey, failuresKey, failureReasonsKey, recordExpirationsKey, fanTicketTotalsKey),
             System.currentTimeMillis().toString(),
             "$prefix:lease:",
         ).orEmpty().toSet()
@@ -321,6 +341,7 @@ class RedisLiveRoomCoordinator(
                   redis.call('hdel', KEYS[3], liveId)
                   redis.call('hdel', KEYS[4], liveId)
                   redis.call('zrem', KEYS[5], liveId)
+                  redis.call('hdel', KEYS[6], liveId)
                   redis.call('del', ARGV[2] .. liveId)
                 end
                 return expired

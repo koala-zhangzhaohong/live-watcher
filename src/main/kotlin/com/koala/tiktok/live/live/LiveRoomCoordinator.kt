@@ -36,6 +36,12 @@ interface LiveRoomCoordinator {
 
     fun rooms(): List<CoordinatedRoom>
 
+    fun fanTicketTotal(liveId: String): Long?
+
+    fun updateFanTicketTotal(liveId: String, total: Long)
+
+    fun clearFanTicketTotal(liveId: String)
+
     fun inactivityTimeoutSeconds(): Long
 
     fun updateInactivityTimeoutSeconds(seconds: Long): Set<String>

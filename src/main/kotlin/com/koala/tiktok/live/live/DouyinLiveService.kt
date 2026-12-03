@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 data class LiveRoomView(
     val liveId: String,
+    val totalFanTickets: Long?,
     val desiredState: DesiredRoomState,
     val assignedInstanceId: String?,
     val managingInstanceId: String?,
@@ -64,6 +65,9 @@ class DouyinLiveService(
         val normalizedId = liveId.trim()
         require(normalizedId.isNotBlank()) { "liveId must not be blank" }
         require(cookieService.liveCookie().isNotBlank()) { "DY_LIVE_COOKIES is not configured in Redis or resources." }
+        if (coordinator.rooms().none { it.liveId == normalizedId && it.state == DesiredRoomState.RUNNING }) {
+            coordinator.clearFanTicketTotal(normalizedId)
+        }
         coordinator.recordStartSucceeded(normalizedId)
         coordinator.put(normalizedId, DesiredRoomState.RUNNING)
         reconcile()
@@ -80,6 +84,7 @@ class DouyinLiveService(
 
     fun resume(liveId: String): Boolean {
         if (coordinator.rooms().none { it.liveId == liveId }) return false
+        coordinator.clearFanTicketTotal(liveId)
         coordinator.recordStartSucceeded(liveId)
         coordinator.put(liveId, DesiredRoomState.RUNNING)
         reconcile()
@@ -98,6 +103,7 @@ class DouyinLiveService(
     }
 
     fun summary(): LiveRoomSummary {
+        syncFanTicketTotals()
         val rooms =
             coordinator.rooms()
                 .map(::toView)
@@ -118,6 +124,7 @@ class DouyinLiveService(
 
     fun room(liveId: String, refreshActivity: Boolean = false): LiveRoomView? {
         if (refreshActivity) coordinator.touch(liveId)
+        syncFanTicketTotals()
         return coordinator.rooms().firstOrNull { it.liveId == liveId }?.let(::toView)
     }
 
@@ -142,6 +149,7 @@ class DouyinLiveService(
     @Scheduled(fixedDelayString = "\${douyin.live.reconcile-seconds:5}", timeUnit = java.util.concurrent.TimeUnit.SECONDS)
     fun reconcile() {
         synchronized(lifecycleLock) {
+            syncFanTicketTotals()
             val retentionExpired = runCatching { coordinator.purgeExpiredRooms() }.getOrElse { error ->
                 logger.error("Failed to purge expired live room records on instance {}", coordinator.instanceId, error)
                 emptySet()
@@ -208,6 +216,7 @@ class DouyinLiveService(
     private fun toView(room: CoordinatedRoom) =
         LiveRoomView(
             liveId = room.liveId,
+            totalFanTickets = coordinator.fanTicketTotal(room.liveId),
             desiredState = room.state,
             assignedInstanceId = room.assignedInstanceId,
             managingInstanceId = room.managingInstanceId,
@@ -219,6 +228,12 @@ class DouyinLiveService(
             lastFailureReason = room.lastFailureReason,
             recordExpiresAtEpochMs = room.recordExpiresAtEpochMs,
         )
+
+    private fun syncFanTicketTotals() {
+        clients.forEach { (liveId, client) ->
+            client.totalFanTickets()?.let { coordinator.updateFanTicketTotal(liveId, it) }
+        }
+    }
 
     private fun failureReason(error: Throwable): String =
         generateSequence(error) { it.cause }

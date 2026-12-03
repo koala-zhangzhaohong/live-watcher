@@ -21,6 +21,7 @@ class LocalLiveRoomCoordinator(
     private val failures = ConcurrentHashMap<String, Long>()
     private val failureReasons = ConcurrentHashMap<String, String>()
     private val recordExpirations = ConcurrentHashMap<String, Long>()
+    private val fanTicketTotals = ConcurrentHashMap<String, Long>()
     private val retentionMillis = properties.roomRetentionSeconds * 1000
     private val maxFailures = properties.maxConsecutiveFailures
 
@@ -34,6 +35,7 @@ class LocalLiveRoomCoordinator(
         activities.remove(liveId)
         failures.remove(liveId)
         failureReasons.remove(liveId)
+        fanTicketTotals.remove(liveId)
         recordExpirations.remove(liveId)
         return states.remove(liveId) != null
     }
@@ -48,6 +50,19 @@ class LocalLiveRoomCoordinator(
                     failureReasons[liveId], recordExpirations[liveId] ?: (System.currentTimeMillis() + retentionMillis),
                 )
             }
+
+    override fun fanTicketTotal(liveId: String): Long? = fanTicketTotals[liveId]
+
+    override fun updateFanTicketTotal(
+        liveId: String,
+        total: Long,
+    ) {
+        if (total > 0) fanTicketTotals.merge(liveId, total) { current, incoming -> maxOf(current, incoming) }
+    }
+
+    override fun clearFanTicketTotal(liveId: String) {
+        fanTicketTotals.remove(liveId)
+    }
 
     override fun inactivityTimeoutSeconds(): Long = inactivityTimeout.get()
 
