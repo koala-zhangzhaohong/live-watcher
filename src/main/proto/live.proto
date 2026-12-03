@@ -94,6 +94,26 @@ message Content {
 message Text {
     string key = 1;
     string defaultPattern = 2;
+    repeated TextPiece pieces = 4;
+}
+
+message TextPiece {
+    int32 type = 1;
+    string stringValue = 11;
+    Text patternRefValue = 24;
+}
+
+message CombinedText {
+    repeated DisplayItem displayItems = 1;
+}
+
+message DisplayItem {
+    int32 displayItemType = 1;
+    TextItem textItem = 51;
+}
+
+message TextItem {
+    Text text = 1;
 }
 message User {
     int64 id = 1;
@@ -182,6 +202,26 @@ message User {
     bool with_car_management_permission = 1044;
     int32 age_range = 1045;
     int64 watch_duration_month = 1046;
+    UserFollowInfo followInfo = 22;
+    UserPayGrade payGrade = 23;
+    UserFansClub fansClub = 24;
+}
+
+message UserFollowInfo {
+    int64 followingCount = 1;
+    int64 followerCount = 2;
+}
+
+message UserPayGrade {
+    int64 level = 6;
+}
+
+message UserFansClub {
+    UserFansClubData data = 1;
+}
+
+message UserFansClubData {
+    int32 level = 2;
 }
 
 message ChatMessage {
@@ -469,6 +509,7 @@ message RoomMessage {
 message NotifyEffectMessage {
     Common common = 1;
     Text text = 3;
+    CombinedText textV2 = 6;
 }
 
 message InRoomBannerMessage {
@@ -513,8 +554,19 @@ message ProfileViewMessage {
 
 message ItemShareMessage {
     Common common = 1;
+    ShareItemStyle itemStyle = 2;
     Text shareText = 3;
     map<string, string> trackingParams = 30;
+}
+
+message ShareItemStyle {
+    string itemType = 1;
+    string itemId = 2;
+    Image icon = 3;
+    string name = 4;
+    string nameColor = 5;
+    string schema = 6;
+    string description = 7;
 }
 
 message HighlightComment {

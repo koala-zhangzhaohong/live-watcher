@@ -168,11 +168,21 @@ class DouyinLiveClient(
         when (item.method) {
             "WebcastControlMessage" -> {
                 val message = LiveProto.ControlMessage.parseFrom(item.payload)
-                if (message.action in LIVE_ENDED_ACTIONS && stopped.compareAndSet(false, true)) {
-                    logger.info("Live broadcast ended: liveId={}, roomId={}", liveId, currentRoomId)
-                    heartbeat?.cancel(true)
-                    webSocket?.close(1000, "live ended")
-                    onLiveEnded()
+                when (message.action) {
+                    1L, 2L -> message.common.displayText.defaultPattern
+                        .takeIf { it.isNotBlank() }
+                        ?.let { logger.info("[直播状态] {}", it) }
+                    3L, 4L, 6L -> {
+                        val tips = message.tips.ifBlank { "直播已结束" }
+                        logger.info("[直播状态] {}", tips)
+                        if (stopped.compareAndSet(false, true)) {
+                            logger.info("Live broadcast ended: liveId={}, roomId={}", liveId, currentRoomId)
+                            heartbeat?.cancel(true)
+                            webSocket?.close(1000, "live ended")
+                            onLiveEnded()
+                        }
+                    }
+                    else -> logger.debug("[直播状态] 未知 action={}, tips={}", message.action, message.tips)
                 }
             }
 
@@ -199,7 +209,30 @@ class DouyinLiveClient(
 
             "WebcastMemberMessage" -> {
                 val message = LiveProto.MemberMessage.parseFrom(item.payload)
-                logger.info("[进入] SEC_UID = {} - {} 进入直播间", message.user.secUid, message.user.nickname)
+                val gender = when (message.user.gender) {
+                    1 -> "男"
+                    2 -> "女"
+                    else -> "未知"
+                }
+                val userInfo = "${message.user.nickname}($gender,${message.user.payGrade.level},${message.user.fansClub.data.level}," +
+                    "${message.user.followInfo.followingCount},${message.user.followInfo.followerCount})"
+                val action = when (message.action) {
+                    1L -> "进入"
+                    2L -> "离开"
+                    3L -> "禁言"
+                    4L -> "解除禁言"
+                    5L -> "设为管理员"
+                    6L -> "取消管理员"
+                    7L -> "踢出"
+                    8L -> "分享进入"
+                    9L -> "管理员禁言"
+                    10L -> "管理员解除禁言"
+                    11L -> "拉黑"
+                    20L -> "关注"
+                    else -> "action=${message.action}"
+                }
+                val text = message.common.displayText.defaultPattern
+                logger.info("[成员] {} {}，{}{}", action, userInfo, text, if (message.memberCount > 0) "，人数=${message.memberCount}" else "")
             }
 
             "WebcastLikeMessage" -> {
@@ -210,14 +243,20 @@ class DouyinLiveClient(
 
             "WebcastSocialMessage" -> {
                 val message = LiveProto.SocialMessage.parseFrom(item.payload)
-                if (message.action == 1L) {
-                    logger.info("[关注] SEC_UID = {} - {} 关注主播", message.user.secUid, message.user.nickname)
-                }
+                val text = message.common.displayText.defaultPattern
+                val suffix = if (message.action == 1L && message.followCount > 0) "，主播当前粉丝 ${message.followCount}" else ""
+                logger.info("[社交] {}{}", text.ifBlank { "action=${message.action}" }, suffix)
             }
 
             "WebcastRoomStatsMessage" -> {
                 val message = LiveProto.RoomStatsMessage.parseFrom(item.payload)
-                logger.info("[房间信息] {}", message.displayLong)
+                logger.info("[直播间统计] 在线观众 {}({})，短={}，长={}，显示值={}，总数={}",
+                    message.displayMiddle.ifBlank { message.displayLong },
+                    message.total,
+                    message.displayShort,
+                    message.displayLong,
+                    message.displayValue,
+                    message.total)
             }
 
             "WebcastRoomUserSeqMessage" -> {
@@ -237,7 +276,8 @@ class DouyinLiveClient(
 
             "WebcastEmojiChatMessage" -> {
                 val message = LiveProto.EmojiChatMessage.parseFrom(item.payload)
-                logger.info("[表情] SEC_UID = {} - {}", message.user.secUid, message.defaultContent)
+                logger.info("[表情包] SEC_UID = {} - {}", message.user.secUid,
+                    message.emojiContent.defaultPattern.ifBlank { message.defaultContent })
             }
 
             "WebcastExhibitionChatMessage" -> {
@@ -277,9 +317,9 @@ class DouyinLiveClient(
                     redPacket.totalNum,
                     redPacket.leftAmount,
                     redPacket.totalAmount,
-                    redPacket.currency,
-                    redPacket.sendTime,
-                    redPacket.expireTime,
+                    redPacket.currency.replace("Diamond", "钻"),
+                    readableTimestamp(redPacket.sendTime),
+                    readableTimestamp(redPacket.expireTime),
                 )
             }
 
@@ -290,13 +330,16 @@ class DouyinLiveClient(
 
             "WebcastLotteryEventNewMessage" -> {
                 val message = LiveProto.LotteryEventNewMessage.parseFrom(item.payload)
+                val conditions = message.conditionsDetailList
+                    .mapNotNull { lotteryConditionText(it) }
+                    .let { values -> if (values.size > 1) values.filterNot { it == "默认参与" } else values }
                 logger.info(
-                    "[福袋] {} 个，{} {}，开奖时间 {}，参与条件数 {}",
+                    "[福袋] {} 个，{} {}，开奖时间 {}，参与条件：{}",
                     message.luckyCount,
                     message.prizeCount,
                     message.awardName,
-                    message.lotteryDrawTime,
-                    message.conditionsDetailCount,
+                    readableTimestamp(message.lotteryDrawTime),
+                    conditions.joinToString(" │ ").ifBlank { "未提供" },
                 )
             }
 
@@ -309,7 +352,11 @@ class DouyinLiveClient(
 
             "WebcastLotteryDrawResultEventMessage" -> {
                 val message = LiveProto.LotteryDrawResultEventMessage.parseFrom(item.payload)
-                logger.info("[福袋抽奖结果] {} 人中奖：{}", message.userIdsCount, message.userIdsList.joinToString(" │ "))
+                val candidateNum = parseJson(message.extra)?.path("candidate_num")?.asLong()
+                logger.info("[福袋抽奖结果] {} 人中奖{}：{}",
+                    message.userIdsCount,
+                    candidateNum?.let { "，${it} 人参与" }.orEmpty(),
+                    message.userIdsList.joinToString(" │ "))
             }
 
             "WebcastScreenChatMessage" -> {
@@ -324,7 +371,8 @@ class DouyinLiveClient(
 
             "WebcastAudioChatMessage" -> {
                 val message = LiveProto.AudioChatMessage.parseFrom(item.payload)
-                logger.info("[语音 {}ms] {}：{} ({})", message.audioDuration, message.user.nickname, message.content, message.audioUrl)
+                logger.info("[语音 {}s] {}：{} ({})", (message.audioDuration + 999) / 1000,
+                    message.user.nickname, message.content, message.audioUrl)
             }
 
             "WebcastToastMessage" -> {
@@ -363,9 +411,12 @@ class DouyinLiveClient(
 
             "WebcastNotifyEffectMessage" -> {
                 val message = LiveProto.NotifyEffectMessage.parseFrom(item.payload)
-                if (message.text.defaultPattern.isNotBlank()) {
-                    logger.info("[特效公告] {}", message.text.defaultPattern)
-                }
+                val text = message.textV2.displayItemsList
+                    .filter { it.displayItemType == 2 }
+                    .mapNotNull { it.textItem.text.defaultPattern.takeIf(String::isNotBlank) }
+                    .firstOrNull()
+                    ?: message.text.defaultPattern
+                if (text.isNotBlank()) logger.info("[特效公告] {}", text)
             }
 
             "WebcastInRoomBannerMessage" -> {
@@ -380,12 +431,19 @@ class DouyinLiveClient(
 
             "WebcastTaskCenterEntranceMessage" -> {
                 val message = LiveProto.TaskCenterEntranceMessage.parseFrom(item.payload)
-                logger.info("[任务中心] {}", message.extra)
+                val extra = parseJson(message.extra)
+                if (extra?.has("popularity_egg_panel") != true) {
+                    logger.info("[任务中心] {}", extra?.toString() ?: message.extra)
+                }
             }
 
             "WebcastRoomIndicatorMessage" -> {
                 val message = LiveProto.RoomIndicatorMessage.parseFrom(item.payload)
-                logger.info("[直播间加热] bizType={}, status={}", message.bizType, message.status)
+                if (message.bizType == 3L || message.bizType == 9L) {
+                    logger.info("[直播间加热] bizType={}, status={}", message.bizType, message.status)
+                } else {
+                    logger.debug("[直播间加热] 未知 bizType={}, status={}", message.bizType, message.status)
+                }
             }
 
             "WebcastProfileViewMessage" -> {
@@ -395,7 +453,11 @@ class DouyinLiveClient(
 
             "WebcastItemShareMessage" -> {
                 val message = LiveProto.ItemShareMessage.parseFrom(item.payload)
-                logger.info("[分享内容] {}", message.shareText.defaultPattern)
+                val icon = message.itemStyle.icon.content.name
+                logger.info("[分享内容] {} {}{}",
+                    message.shareText.defaultPattern,
+                    message.itemStyle.name,
+                    icon.takeIf { it.isNotBlank() }?.let { " (icon=$it)" }.orEmpty())
             }
 
             "WebcastHighlightComment" -> {
@@ -640,6 +702,35 @@ class DouyinLiveClient(
             runCatching { objectMapper.readTree(it) }.getOrNull()
         }
 
+    private fun lotteryConditionText(condition: LiveProto.LotteryCondition): String? =
+        when (condition.type) {
+            3 -> "发送评论${condition.content.takeIf { it.isNotBlank() }?.let { " \"$it\"" }.orEmpty()}"
+            4 -> "赠送礼物${condition.giftName.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()}"
+            5 -> "加入粉丝团"
+            6 -> "默认参与"
+            7 -> "粉丝团等级 ${condition.minFansLevel}"
+            8 -> "点亮粉丝团"
+            9 -> "分享直播间"
+            10 -> "助力心愿单"
+            11 -> "会员"
+            50 -> "自定义"
+            51 -> "唱歌"
+            52 -> "互动"
+            else -> condition.description.takeIf { it.isNotBlank() } ?: "条件 type=${condition.type}"
+        }
+
+    private fun readableTimestamp(value: Long): String {
+        if (value <= 0) return "0"
+        val millis = if (value < 10_000_000_000L) value * 1000 else value
+        return java.time.Instant.ofEpochMilli(millis).toString()
+    }
+
+    private fun isTimestampActive(value: Long, graceMillis: Long = 0): Boolean =
+        value == 0L || readableTimestampMillis(value) + graceMillis > System.currentTimeMillis()
+
+    private fun readableTimestampMillis(value: Long): Long =
+        if (value < 10_000_000_000L) value * 1000 else value
+
     private fun handleRoomDataSync(message: LiveProto.RoomDataSyncMessage) {
         val syncKey = message.syncKey
         val payload = message.payload
@@ -689,13 +780,15 @@ class DouyinLiveClient(
             "LotteryInfoSyncData" -> {
                 val sync = LiveProto.LotteryInfoSyncData.parseFrom(payload)
                 if (sync.lotteryType == 1L) {
+                    val expired = sync.drawTime > 0 && sync.drawTime * 1000 <= System.currentTimeMillis()
                     logger.info(
-                        "[福袋同步] {} 个，{} 钻，{} 人参与，开始={}，开奖={}",
+                        "[福袋同步] {} 个，{} 钻，{} 人参与，开始={}，开奖={}{}",
                         sync.luckyCount,
                         sync.prizeCount,
                         sync.candidateTotalCount,
-                        sync.startTime,
-                        sync.drawTime,
+                        readableTimestamp(sync.startTime),
+                        readableTimestamp(sync.drawTime),
+                        if (expired) "（已过期）" else "",
                     )
                 } else {
                     logger.debug("[房间同步] key={}, version={}, payloadBytes={}", syncKey, message.version, payload.size())
@@ -704,24 +797,26 @@ class DouyinLiveClient(
 
             "HighlightContainerSyncData" -> {
                 val sync = LiveProto.HighlightContainerSyncData.parseFrom(payload)
-                val now = System.currentTimeMillis()
-                sync.highlightItemsList
-                    .filter { it.dataType == 4 && (it.endTime == 0L || it.endTime > now) }
-                    .forEach { item ->
+                sync.highlightItemsList.forEach { item ->
+                    if (item.dataType != 4) {
+                        logger.debug("[置顶同步] 未知 dataType={}, endTime={}", item.dataType, item.endTime)
+                    } else if (isTimestampActive(item.endTime)) {
                         val comment = item.commentData
                         logger.info("[置顶评论同步] {}：{}", comment.nickName, comment.content)
+                    }
                     }
             }
 
             "DoubleLikeSyncData" -> {
                 val sync = LiveProto.DoubleLikeSyncData.parseFrom(payload)
                 val text = sync.normalDisplayText.defaultPattern.ifBlank { sync.selfDisplayText.defaultPattern }
-                if (text.isNotBlank()) logger.info("[双倍点赞] {}", text)
+                logger.info("[双倍点赞] {}", text.ifBlank { "状态已同步" })
             }
 
             "PreviewPromotionSyncData" -> {
                 val sync = LiveProto.PreviewPromotionSyncData.parseFrom(payload)
-                if (sync.type == 2L && sync.luckyMoney.text.isNotBlank()) {
+                val active = isTimestampActive(sync.luckyMoney.displayEndAt, 10_000)
+                if (sync.type == 2L && active && sync.luckyMoney.text.isNotBlank()) {
                     logger.info("[红包信息同步] {}", sync.luckyMoney.text)
                 } else if (sync.text.isNotBlank()) {
                     logger.info("[房间预告同步] {}", sync.text)
@@ -764,13 +859,14 @@ class DouyinLiveClient(
                 "[ $diamondCount 钻石，本场总音浪 $totalFanTickets ]"
         mysteryUserCache.cacheIfNeeded(currentRoomId, message.user, extraInfo)
         logger.info(
-            "[礼物] SEC_UID = {} - {} 送给 {} - {} {} x {} [ {} 钻石，本场总音浪 {} ]",
+            "[礼物] SEC_UID = {} - {} 送给 {} - {} {} x {}{} [ {} 钻石，本场总音浪 {} ]",
             message.user.secUid,
             message.user.nickname,
             message.toUser.secUid,
             message.toUser.nickname,
             giftName,
             message.comboCount,
+            if (message.repeatEnd != 0 && message.comboCount > 1) "（连击结束）" else "",
             diamondCount,
             totalFanTickets,
         )
@@ -794,7 +890,4 @@ class DouyinLiveClient(
                 it.value.equals("gzip", ignoreCase = true)
         } || Gzip.isGzip(payload)
 
-    private companion object {
-        val LIVE_ENDED_ACTIONS = setOf(3L, 4L, 6L)
-    }
 }
