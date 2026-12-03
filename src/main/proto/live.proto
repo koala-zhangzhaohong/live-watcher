@@ -553,6 +553,51 @@ message RoomDataSyncMessage {
 
 message RoomLinkMicSyncData {
     repeated RoomLinkMicSyncUser linkedUsers = 1;
+    map<int64, RoomLinkMicContentMap> linkerContentMap = 2;
+    RoomLinkMicLinkerBaseInfo linkerBaseInfo = 3;
+    repeated RoomLinkMicPositionItem lockedPositions = 4;
+    repeated RoomLinkMicPositionItem positions = 5;
+    int64 placeholder = 6;
+    RoomLinkMicClientUiInfo clientUiInfo = 7;
+    int64 version = 8;
+}
+
+message RoomLinkMicLinkerBaseInfo {
+    int32 scene = 1;
+    repeated int64 playModes = 2;
+    int32 uiLayout = 3;
+    int64 maxMemberCount = 4;
+    int64 anchorManualOpenUiLayout = 5;
+    int64 crossLinkTimerStart = 6;
+    string functionType = 7;
+    int64 beforeSceneStart = 8;
+    bool isMultiAvatarMode = 9;
+}
+
+message RoomLinkMicPositionItem {
+    int64 position = 1;
+    int32 status = 2;
+    string activeName = 3;
+    int32 verifyStatus = 4;
+    int32 positionType = 5;
+    int64 clientUiPosition = 6;
+    bool isMasked = 7;
+    int32 hideStatus = 8;
+    string activeNameUnderHide = 9;
+}
+
+message RoomLinkMicClientUiInfo {
+    repeated int32 uiFeatureList = 2;
+}
+
+message RoomLinkMicContentMap {
+    repeated RoomLinkMicSyncUser linkedUsers = 1;
+    int32 roomLinkSilenceStatus = 2;
+    int64 anchorId = 3;
+    int64 isAnchorBackground = 4;
+    int64 version = 5;
+    int64 liveRoomMode = 6;
+    string publicStreamId = 7;
 }
 
 message RoomLinkMicSyncUser {
@@ -635,7 +680,82 @@ message LinkMessage {
     int64 messageType = 2;
     int64 linkerId = 3;
     int64 scene = 4;
+    oneof content {
+        LinkerInviteContent inviteContent = 5;
+        LinkerReplyContent replyContent = 6;
+        LinkerCreateContent createContent = 7;
+        LinkerCloseContent closeContent = 8;
+        LinkerEnterContent enterContent = 9;
+        LinkerLeaveContent leaveContent = 10;
+        LinkerCancelContent cancelContent = 11;
+        LinkerKickOutContent kickOutContent = 12;
+        LinkerLinkedListChangeContent linkedListChangeContent = 13;
+        LinkerUpdateUserContent updateUserContent = 14;
+        LinkerWaitingListChangeContent waitingListChangeContent = 15;
+        LinkerSwitchSceneContent switchSceneContent = 31;
+        LinkerAudienceWaitingListChangeContent audienceWaitingListChange = 68;
+    }
     string extra = 200;
+}
+
+message LinkerInviteContent {}
+message LinkerReplyContent {}
+message LinkerCreateContent {}
+message LinkerCloseContent {}
+message LinkerCancelContent {}
+message LinkerKickOutContent {}
+
+message LinkerListUser {
+    User user = 1;
+    int32 linkType = 5;
+    int32 silenceStatus = 7;
+    LinkerListUserContent content = 11;
+}
+
+message LinkerListUserContent {
+    LinkerLinkmicContent linkmicContent = 2;
+}
+
+message LinkerLinkmicContent {
+    string hostName = 9;
+}
+
+message LinkerContentMap {
+    repeated LinkerListUser linkedUsers = 1;
+}
+
+message LinkerEnterContent {
+    repeated LinkerListUser linkedUsers = 1;
+    map<int64, LinkerContentMap> linkerContentMap = 8;
+}
+
+message LinkerLeaveContent {
+    repeated LinkerListUser linkedUsers = 2;
+    map<int64, LinkerContentMap> linkerContentMap = 6;
+}
+
+message LinkerLinkedListChangeContent {
+    repeated LinkerListUser linkedUsers = 1;
+    map<int64, LinkerContentMap> linkerContentMap = 5;
+}
+
+message LinkerUpdateUserContent {
+    repeated LinkerListUser linkedUsers = 4;
+    map<int64, LinkerContentMap> linkerContentMap = 7;
+}
+
+message LinkerWaitingListChangeContent {}
+
+message LinkerSwitchSceneData {
+    repeated LinkerListUser linkedUsers = 3;
+}
+
+message LinkerSwitchSceneContent {
+    LinkerSwitchSceneData switchSceneData = 1;
+}
+
+message LinkerAudienceWaitingListChangeContent {
+    int64 totalWaitingCnt = 1;
 }
 
 message BattleStatusMessage {
@@ -666,7 +786,7 @@ message BattleAuxiliaryMessage {
 
     message ReplyContent {
         string replyString = 1;
-        string ruleContent = 4;
+        BattleAuxiliaryData auxiliaryData = 4;
     }
 
     message SwitchContent {
@@ -677,6 +797,10 @@ message BattleAuxiliaryMessage {
     message CloseContent {
         string closeContent = 1;
     }
+}
+
+message BattleAuxiliaryData {
+    string ruleContent = 2;
 }
 
 message LinkMicMethod {
@@ -749,9 +873,19 @@ message BattleScore {
 }
 
 message BattleUserInfo {
-    User user = 1;
+    BattleUser user = 1;
     BattleConsecutiveRecordInfo consecutiveRecord = 3;
+    BattleUserImgFlipInfo userImgFlipInfo = 12;
     string roomId = 13;
+}
+
+message BattleUser {
+    int64 id = 1;
+    string nickname = 2;
+}
+
+message BattleUserImgFlipInfo {
+    string pkStageDesc = 3;
 }
 
 message BattleConsecutiveRecordInfo {

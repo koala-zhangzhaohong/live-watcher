@@ -1,5 +1,7 @@
 package com.koala.tiktok.live.live
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.google.protobuf.ByteString
 import com.koala.tiktok.live.api.DouyinApiClient
 import com.koala.tiktok.live.auth.DouyinAuth
@@ -17,6 +19,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.Base64
 
 class DouyinLiveClient(
     private val liveId: String,
@@ -29,6 +32,7 @@ class DouyinLiveClient(
 ) : WebSocketListener(),
     LiveClient {
     private val logger = LoggerFactory.getLogger(javaClass)
+    private val objectMapper = jacksonObjectMapper()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val stopped = AtomicBoolean(false)
     private var webSocket: WebSocket? = null
@@ -366,7 +370,7 @@ class DouyinLiveClient(
 
             "WebcastInRoomBannerMessage" -> {
                 val message = LiveProto.InRoomBannerMessage.parseFrom(item.payload)
-                logger.info("[播间横幅] position={}, actionType={}, extra={}", message.position, message.actionType, message.extra)
+                handleInRoomBanner(message)
             }
 
             "WebcastRoomStreamAdaptationMessage" -> {
@@ -420,7 +424,7 @@ class DouyinLiveClient(
 
             "WebcastLinkMessage" -> {
                 val message = LiveProto.LinkMessage.parseFrom(item.payload)
-                logger.info("[连线] messageType={}, linkerId={}, scene={}", message.messageType, message.linkerId, message.scene)
+                handleLinkMessage(message)
             }
 
             "WebcastBattleStatusMessage" -> {
@@ -444,7 +448,12 @@ class DouyinLiveClient(
                         message.hasSwitchContent() -> message.switchContent.switchString
                         else -> message.lynxData
                     }
-                if (content.isNotBlank()) logger.info("[PK 玩法] type={}, {}", message.type, content)
+                if (message.type == 1 && message.hasReplyContent()) {
+                    val rule = message.replyContent.auxiliaryData.ruleContent
+                    logger.info("[PK 玩法] {} │ 规则：{}", content, rule)
+                } else if (content.isNotBlank()) {
+                    logger.info("[PK 玩法] type={}, {}", message.type, content)
+                }
             }
 
             "LinkMicMethod", "WebcastLinkMicMethod" -> {
@@ -462,15 +471,35 @@ class DouyinLiveClient(
 
             "LinkMicArmiesMethod", "WebcastLinkMicArmiesMethod" -> {
                 val message = LiveProto.LinkMicArmiesMethod.parseFrom(item.payload)
-                logger.info("[PK 战队] {} 个主播战队", message.userArmiesMapMap.size)
+                val armies = message.userArmiesMapMap.entries.joinToString(" ┃ ") { (captainId, team) ->
+                    val members = team.userArmiesList.joinToString(" │ ") { "${it.nickname}(${it.score})" }.ifBlank { "(空)" }
+                    "$captainId：$members"
+                }
+                logger.info("[PK 战队] {}", armies)
             }
 
             "LinkMicBattleMethod", "WebcastLinkMicBattleMethod" -> {
                 val message = LiveProto.LinkMicBattleMethod.parseFrom(item.payload)
+                val users = message.userInfosMap.values.joinToString(" │ ") { info ->
+                    val streak =
+                        info.consecutiveRecord
+                            .takeIf { it.consecutiveCount > 1 }
+                            ?.let {
+                                val result = if (it.battleResultType == 1) "连胜" else if (it.battleResultType == 2) "连败" else "连战"
+                                "$result×${it.consecutiveCount}"
+                            }
+                    listOfNotNull(
+                        info.user.nickname.takeIf { it.isNotBlank() },
+                        info.userImgFlipInfo.pkStageDesc.takeIf { it.isNotBlank() },
+                        streak,
+                    )
+                        .joinToString(" ")
+                        .let { "$it(${info.user.id})" }
+                }
                 logger.info(
-                    "[PK] battleId={}, {} 位参战主播，由 {} 发起",
+                    "[PK] battleId={}, {}，由 {} 发起",
                     message.battleSettings.battleId,
-                    message.userInfosMap.size,
+                    users,
                     message.battleSettings.initiatorId,
                 )
             }
@@ -479,9 +508,7 @@ class DouyinLiveClient(
                 val message = LiveProto.LinkMicBattleFinishMethod.parseFrom(item.payload)
                 val scores = message.battleScoresList.joinToString(" │ ") { "${it.userId}: ${it.score}" }
                 logger.info("[PK 结束分数] {}", scores)
-                if (message.battleSettings.lynxData.isNotBlank()) {
-                    logger.info("[PK 结束信息] {}", message.battleSettings.lynxData)
-                }
+                parseBattleFinishData(message.battleSettings.lynxData)
             }
 
             "WebcastGroupLiveMemberChangeMessage" -> {
@@ -498,13 +525,120 @@ class DouyinLiveClient(
             "WebcastGroupLiveContainerChangeMessage" -> {
                 val message = LiveProto.GroupLiveContainerChangeMessage.parseFrom(item.payload)
                 message.dataList.forEach {
-                    logger.info("[团播] container type={}, payload={}", it.type, it.containerPayload)
+                    if (it.type == 9) {
+                        handleGroupLiveChallenge(it.containerPayload)
+                    } else {
+                        logger.info("[团播] container type={}, payload={}", it.type, it.containerPayload)
+                    }
                 }
             }
 
             else -> {}
         }
     }
+
+    private fun handleLinkMessage(message: LiveProto.LinkMessage) {
+        fun formatUser(user: LiveProto.LinkerListUser): String {
+            val parts = mutableListOf("${user.user.nickname}(${user.user.id})")
+            if (user.content.hasLinkmicContent() && user.content.linkmicContent.hostName.isNotBlank()) {
+                parts += user.content.linkmicContent.hostName
+            }
+            if (user.linkType == 2) parts += "语音连线"
+            if (user.silenceStatus == 1) parts += "静音"
+            return parts.joinToString(" ")
+        }
+
+        fun logUsers(label: String, users: List<LiveProto.LinkerListUser>) {
+            if (users.isNotEmpty()) logger.info("[连线 {}] {}位：{}", label, users.size, users.joinToString(" │ ") { formatUser(it) })
+        }
+
+        when (message.contentCase) {
+            LiveProto.LinkMessage.ContentCase.LINKEDLISTCHANGECONTENT ->
+                logUsers("变化", message.linkedListChangeContent.linkedUsersList)
+            LiveProto.LinkMessage.ContentCase.SWITCHSCENECONTENT ->
+                logUsers("切换场景", message.switchSceneContent.switchSceneData.linkedUsersList)
+            LiveProto.LinkMessage.ContentCase.ENTERCONTENT -> {
+                val entered = message.enterContent.linkerContentMapMap.values.flatMap { it.linkedUsersList }
+                logUsers("入场", entered)
+                logUsers("变化", message.enterContent.linkedUsersList)
+            }
+            LiveProto.LinkMessage.ContentCase.UPDATEUSERCONTENT ->
+                logUsers("变化", message.updateUserContent.linkedUsersList)
+            LiveProto.LinkMessage.ContentCase.LEAVECONTENT ->
+                logUsers("离场", message.leaveContent.linkedUsersList)
+            LiveProto.LinkMessage.ContentCase.AUDIENCEWAITINGLISTCHANGE ->
+                logger.info("[连线 等待连线] {}位观众等待连线", message.audienceWaitingListChange.totalWaitingCnt)
+            else ->
+                logger.info("[连线] messageType={}, linkerId={}, scene={}, content={}", message.messageType, message.linkerId, message.scene, message.contentCase)
+        }
+    }
+
+    private fun handleInRoomBanner(message: LiveProto.InRoomBannerMessage) {
+        val extra = parseJson(message.extra)
+        if (extra == null || !extra.isObject) {
+            logger.info("[播间横幅] position={}, actionType={}, extra={}", message.position, message.actionType, message.extra)
+            return
+        }
+        if (extra.path("unique_key").asText() == "wishList") {
+            val wishes = parseJson(extra.path("wishList").asText())
+                ?.path("wish_banner_data")
+                ?.path("banner_wish_list")
+                ?.map { wish ->
+                    val items = wish.path("wish_info_list").map { item ->
+                        "${item.path("wish_info_extra").path("gift_alias").asText()}(${item.path("wish_info_extra").path("diamond_count").asText()}钻) " +
+                            "${item.path("current_progress").asLong(0)}/${item.path("target_progress").asLong(0)}"
+                    }
+                    "${wish.path("wish_name").asText()}：${items.joinToString(" │ ")}"
+                }
+                .orEmpty()
+            if (wishes.isNotEmpty()) {
+                logger.info("[横幅 心愿单] {}", wishes.joinToString(" ┃ "))
+                return
+            }
+        }
+        val known = extra.fieldNames().asSequence().filter {
+            it.matches(Regex("\\d{2}v_\\d+")) ||
+                it in setOf("gift_flower", "accompany_indicator", "fansclub_party", "fansclub_clublevel_banner_v2", "cube_pkweek", "giftwall_mission_group_live")
+        }.toList()
+        if (known.isNotEmpty()) {
+            logger.info("[横幅] position={}, actionType={}, 类型={}", message.position, message.actionType, known.joinToString("、"))
+        } else {
+            logger.info("[播间横幅] position={}, actionType={}, extra={}", message.position, message.actionType, message.extra)
+        }
+    }
+
+    private fun parseBattleFinishData(lynxData: String) {
+        val root = parseJson(lynxData) ?: return
+        val finishData = root.path("battle_finish_data")
+        if (!finishData.isObject) return
+        val values = finishData.fields().asSequence().map { (userId, data) ->
+            "$userId: ${data.path("summary_value").asText("（未知）")}"
+        }.toList()
+        if (values.isNotEmpty()) logger.info("[PK 结束音浪] {}", values.joinToString(" │ "))
+    }
+
+    private fun handleGroupLiveChallenge(payload: String) {
+        val root = parseJson(payload)
+        if (root == null) {
+            logger.info("[团播] container type=9, payload={}", payload)
+            return
+        }
+        val users = root.path("challenge_user_infos").map { info ->
+            "${info.path("user").path("nickname").asText()}(${info.path("score").asLong(0)})"
+        }
+        logger.info(
+            "[团播] {} 总进度：{}/{} {}",
+            root.path("title").asText(),
+            root.path("total_score").asLong(0),
+            root.path("target_score").asLong(0),
+            users.joinToString(" │ "),
+        )
+    }
+
+    private fun parseJson(value: String): JsonNode? =
+        value.takeIf { it.isNotBlank() }?.let {
+            runCatching { objectMapper.readTree(it) }.getOrNull()
+        }
 
     private fun handleRoomDataSync(message: LiveProto.RoomDataSyncMessage) {
         val syncKey = message.syncKey
@@ -533,7 +667,23 @@ class DouyinLiveClient(
                         if (user.silenceStatus == 1) append(" 静音")
                     }
                 }
-                logger.info("[连线状态同步] {} 位连线用户：{}", sync.linkedUsersCount, users)
+                logger.info(
+                    "[连线状态同步] {} 位连线用户：{}，分组={}，版本={}，占位符={}",
+                    sync.linkedUsersCount,
+                    users,
+                    sync.linkerContentMapMap.size,
+                    sync.version,
+                    sync.placeholder,
+                )
+                logger.debug(
+                    "[连线状态同步详情] 场景={}, 布局={}, 主播数上限={}, 锁定位置={}, 位置={}, UI特性={}",
+                    sync.linkerBaseInfo.scene,
+                    sync.linkerBaseInfo.uiLayout,
+                    sync.linkerBaseInfo.maxMemberCount,
+                    sync.lockedPositionsCount,
+                    sync.positionsCount,
+                    sync.clientUiInfo.uiFeatureListList,
+                )
             }
 
             "LotteryInfoSyncData" -> {
@@ -554,8 +704,9 @@ class DouyinLiveClient(
 
             "HighlightContainerSyncData" -> {
                 val sync = LiveProto.HighlightContainerSyncData.parseFrom(payload)
+                val now = System.currentTimeMillis()
                 sync.highlightItemsList
-                    .filter { it.dataType == 4 }
+                    .filter { it.dataType == 4 && (it.endTime == 0L || it.endTime > now) }
                     .forEach { item ->
                         val comment = item.commentData
                         logger.info("[置顶评论同步] {}：{}", comment.nickName, comment.content)
@@ -578,8 +729,23 @@ class DouyinLiveClient(
             }
 
             else -> {
-                logger.info("[房间同步] key={}, version={}, payloadBytes={}", syncKey, message.version, payload.size())
+                logger.info(
+                    "[房间同步] key={}, version={}, payloadBytes={}, payload={}",
+                    syncKey,
+                    message.version,
+                    payload.size(),
+                    readablePayload(payload.toByteArray()),
+                )
             }
+        }
+    }
+
+    private fun readablePayload(payload: ByteArray): String {
+        val text = payload.toString(Charsets.UTF_8).trim()
+        return if (text.isNotBlank() && text.all { it == '\n' || it == '\r' || it == '\t' || it.code in 32..126 }) {
+            text
+        } else {
+            "base64:${Base64.getEncoder().encodeToString(payload)}"
         }
     }
 
