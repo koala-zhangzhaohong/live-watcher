@@ -37,9 +37,12 @@ class DouyinLiveClient(
     private var giftDiamondCounts: Map<Long, Long> = emptyMap()
     @Volatile
     private var currentRoomId: String = ""
+    @Volatile
+    private var totalFanTickets: Long = 0
 
     override fun start() {
         stopped.set(false)
+        totalFanTickets = 0
         startWebSocket()
     }
 
@@ -49,6 +52,8 @@ class DouyinLiveClient(
         webSocket?.close(1000, "client stopped")
         scheduler.shutdownNow()
     }
+
+    override fun totalFanTickets(): Long? = totalFanTickets.takeIf { it > 0 }
 
     private fun startWebSocket() {
         giftInfo =
@@ -108,7 +113,12 @@ class DouyinLiveClient(
     ) {
         try {
             val frame = LiveProto.PushFrame.parseFrom(bytes.toByteArray())
-            val response = LiveProto.LiveResponse.parseFrom(Gzip.decompress(frame.payload.toByteArray()))
+            if (frame.payloadType == "hb" || frame.payloadType == "ack" || frame.payload.isEmpty()) return
+            val payload = frame.payload.toByteArray()
+            val response =
+                LiveProto.LiveResponse.parseFrom(
+                    if (isGzip(frame, payload)) Gzip.decompress(payload) else payload,
+                )
             if (response.needAck) {
                 val ack =
                     LiveProto.PushFrame
@@ -164,23 +174,17 @@ class DouyinLiveClient(
 
             "WebcastGiftMessage" -> {
                 val message = LiveProto.GiftMessage.parseFrom(item.payload)
-                val giftName = if (message.groupCount > 1) "[ ${message.gift.name} * ${message.groupCount} ]" else message.gift.name
-                val diamondCount = giftDiamondCounts[message.gift.id] ?: 0
-                val extraInfo =
-                    "[礼物] ${message.user.nickname} " +
-                        "送给 ${message.toUser.nickname} $giftName x ${message.comboCount} " +
-                        "[ $diamondCount 钻石 ]"
-                mysteryUserCache.cacheIfNeeded(currentRoomId, message.user, extraInfo)
-                logger.info(
-                    "[礼物] SEC_UID = {} - {} 送给 {} - {} {} x {} [ {} 钻石 ]",
-                    message.user.secUid,
-                    message.user.nickname,
-                    message.toUser.secUid,
-                    message.toUser.nickname,
-                    giftName,
-                    message.comboCount,
-                    diamondCount,
-                )
+                handleGift(message)
+            }
+
+            "WebcastBindingGiftMessage" -> {
+                val message = LiveProto.BindingGiftMessage.parseFrom(item.payload)
+                if (message.hasMsg()) handleGift(message.msg)
+            }
+
+            "WebcastUpdateFanTicketMessage" -> {
+                val message = LiveProto.UpdateFanTicketMessage.parseFrom(item.payload)
+                updateTotalFanTickets(message.roomFanTicketCount, "UpdateFanTicketMessage")
             }
 
             "WebcastChatMessage" -> {
@@ -212,9 +216,96 @@ class DouyinLiveClient(
                 logger.info("[房间信息] {}", message.displayLong)
             }
 
+            "WebcastRoomUserSeqMessage" -> {
+                val message = LiveProto.RoomUserSeqMessage.parseFrom(item.payload)
+                logger.info("[统计] 在线观众 {}({})，场观 {}({})",
+                    message.totalStr,
+                    message.total,
+                    message.totalPvForAnchor,
+                    message.totalUser,
+                )
+            }
+
+            "WebcastFansclubMessage" -> {
+                val message = LiveProto.FansclubMessage.parseFrom(item.payload)
+                if (message.content.isNotBlank()) logger.info("[粉丝团] {}", message.content)
+            }
+
+            "WebcastEmojiChatMessage" -> {
+                val message = LiveProto.EmojiChatMessage.parseFrom(item.payload)
+                logger.info("[表情] SEC_UID = {} - {}", message.user.secUid, message.defaultContent)
+            }
+
+            "WebcastExhibitionChatMessage" -> {
+                val message = LiveProto.ExhibitionChatMessage.parseFrom(item.payload)
+                if (message.displayText.defaultPattern.isNotBlank()) {
+                    logger.info("[展馆] {}", message.displayText.defaultPattern)
+                }
+            }
+
+            "WebcastRoomRankMessage" -> {
+                val message = LiveProto.RoomRankMessage.parseFrom(item.payload)
+                val ranks =
+                    message.audienceRanksList
+                        .joinToString(" │ ") { rank ->
+                            "${rank.user.nickname}(${rank.scoreStr})"
+                        }
+                if (ranks.isNotBlank()) logger.info("[直播间排行榜] {}", ranks)
+            }
+
+            "WebcastRoomIntroMessage" -> {
+                val message = LiveProto.RoomIntroMessage.parseFrom(item.payload)
+                if (message.intro.isNotBlank()) logger.info("[直播间介绍] {}", message.intro)
+            }
+
             else -> {}
         }
     }
+
+    private fun handleGift(message: LiveProto.GiftMessage) {
+        val giftName =
+            if (message.groupCount > 1) {
+                "[ ${message.gift.name} * ${message.groupCount} ]"
+            } else {
+                message.gift.name
+            }
+        val diamondCount = giftDiamondCounts[message.gift.id] ?: 0
+        updateTotalFanTickets(message.roomFanTicketCount, "GiftMessage")
+        val extraInfo =
+            "[礼物] ${message.user.nickname} " +
+                "送给 ${message.toUser.nickname} $giftName x ${message.comboCount} " +
+                "[ $diamondCount 钻石，本场总音浪 $totalFanTickets ]"
+        mysteryUserCache.cacheIfNeeded(currentRoomId, message.user, extraInfo)
+        logger.info(
+            "[礼物] SEC_UID = {} - {} 送给 {} - {} {} x {} [ {} 钻石，本场总音浪 {} ]",
+            message.user.secUid,
+            message.user.nickname,
+            message.toUser.secUid,
+            message.toUser.nickname,
+            giftName,
+            message.comboCount,
+            diamondCount,
+            totalFanTickets,
+        )
+    }
+
+    private fun updateTotalFanTickets(
+        value: Long,
+        source: String,
+    ) {
+        if (value <= 0 || value <= totalFanTickets) return
+        totalFanTickets = value
+        logger.info("[音浪] 本场直播间累计音浪 = {}（来源：{}）", value, source)
+    }
+
+    private fun isGzip(
+        frame: LiveProto.PushFrame,
+        payload: ByteArray,
+    ): Boolean =
+        frame.headersListList.any {
+            it.key.equals("compress_type", ignoreCase = true) &&
+                it.value.equals("gzip", ignoreCase = true)
+        } || Gzip.isGzip(payload)
 
     private companion object {
         val LIVE_ENDED_ACTIONS = setOf(3L, 4L, 6L)

@@ -29,6 +29,8 @@ message Message {
     bool needWrdsStore = 6;
     int64 wrdsVersion = 7;
     string wrdsSubKey = 8;
+    map<string, string> messageExtra = 9;
+    string tenantId = 10;
 }
 
 message LiveResponse {
@@ -45,12 +47,38 @@ message LiveResponse {
     string liveCursor = 11;
     bool historyNoMore = 12;
     string proxyServer = 13;
+    string pushServerV2 = 14;
+}
+
+// The current webcast schema wraps most event messages in a common envelope.
+// The listener only needs the stable lifecycle fields here; unknown fields are
+// intentionally ignored by protobuf for forward compatibility.
+message Common {
+    string method = 1;
+    int64 msgId = 2;
+    int64 roomId = 3;
+    int64 createTime = 4;
+    int32 monitor = 5;
+    bool isShowMsg = 6;
+    string describe = 7;
+    Text displayText = 8;
+    int64 foldType = 9;
+    int64 anchorFoldType = 10;
+    int64 priorityScore = 11;
+    string logId = 12;
+    string msgProcessFilterK = 13;
+    string msgProcessFilterV = 14;
+    User user = 15;
+    int64 channelId = 21;
+    map<string, string> custom = 26;
+    string roomIdStr = 27;
 }
 
 // Douyin sends WebcastControlMessage when the current live status changes.
-// Only the field required by the listener lifecycle is kept.
 message ControlMessage {
+    Common common = 1;
     int64 action = 2;
+    string tips = 3;
 }
 
 message Image {
@@ -61,6 +89,11 @@ message Content {
     string font_color = 2;
     int64 level = 3;
     string alternative_text = 4;
+}
+
+message Text {
+    string key = 1;
+    string defaultPattern = 2;
 }
 message User {
     int64 id = 1;
@@ -152,6 +185,7 @@ message User {
 }
 
 message ChatMessage {
+    Common common = 1;
     User user = 2;
     string content = 3;
     bool visibleToSender = 4;
@@ -163,7 +197,9 @@ message GiftStruct {
 }
 
 message GiftMessage {
-    string giftId = 2;
+    Common common = 1;
+    int64 giftId = 2;
+    // 本次礼物产生的音浪，不是直播间累计值。
     int64 fanTicketCount = 3;
     int64 groupCount = 4;
     int64 repeatCount = 5;
@@ -171,14 +207,35 @@ message GiftMessage {
     User user = 7;
     User toUser = 8;
     GiftStruct gift = 15;
+    int32 repeatEnd = 9;
+    // 本场直播间累计音浪，礼物消息中的快照值。
+    int64 roomFanTicketCount = 13;
+    int64 totalCount = 29;
+    int64 count = 44;
+}
+
+message BindingGiftMessage {
+    GiftMessage msg = 1;
+    Common common = 2;
+}
+
+message UpdateFanTicketMessage {
+    Common common = 1;
+    string roomFanTicketCountText = 2;
+    // 本场直播间累计音浪；该消息专门用于更新房间音浪统计。
+    int64 roomFanTicketCount = 3;
+    bool forceUpdate = 4;
 }
 
 message MemberMessage {
+    Common common = 1;
     User user = 2;
     int64 memberCount = 3;
+    int64 action = 10;
 }
 
 message LikeMessage {
+    Common common = 1;
     int64 count = 2;
     int64 total = 3;
     int64 color = 4;
@@ -187,6 +244,7 @@ message LikeMessage {
 }
 
 message RoomStatsMessage {
+    Common common = 1;
     string displayShort = 2;
     string displayMiddle = 3;
     string displayLong = 4;
@@ -199,9 +257,64 @@ message RoomStatsMessage {
 }
 
 message SocialMessage {
+    Common common = 1;
     User user = 2;
     int64 shareType = 3;
     int64 action = 4;
     string shareTarget = 5;
     uint64 followCount = 6;
+}
+
+message EmojiChatMessage {
+    Common common = 1;
+    User user = 2;
+    int64 emojiId = 3;
+    Text emojiContent = 4;
+    string defaultContent = 5;
+}
+
+message ExhibitionChatMessage {
+    Common common = 1;
+    Text displayText = 2;
+    int32 unlightedItem = 3;
+    int32 lightedItem = 4;
+    int32 bizType = 5;
+    int32 appId = 6;
+}
+
+message FansclubMessage {
+    Common common = 1;
+    int32 action = 2;
+    string content = 3;
+    User user = 4;
+}
+
+message RoomUserSeqMessage {
+    Common common = 1;
+    int64 total = 3;
+    string popStr = 4;
+    int64 popularity = 6;
+    int64 totalUser = 7;
+    string totalUserStr = 8;
+    string totalStr = 9;
+    string onlineUserForAnchor = 10;
+    string totalPvForAnchor = 11;
+}
+
+message RoomRankMessage {
+    Common common = 1;
+    repeated RoomRank audienceRanks = 3;
+
+    message RoomRank {
+        User user = 1;
+        string scoreStr = 2;
+        bool profileHidden = 3;
+    }
+}
+
+message RoomIntroMessage {
+    Common common = 1;
+    User user = 2;
+    int64 style = 3;
+    string intro = 4;
 }

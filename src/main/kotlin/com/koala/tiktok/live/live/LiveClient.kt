@@ -4,4 +4,6 @@ interface LiveClient {
     fun start()
 
     fun stop()
+
+    fun totalFanTickets(): Long? = null
 }
