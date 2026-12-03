@@ -2,6 +2,7 @@ export type RoomState = 'RUNNING' | 'PAUSED' | 'FAILED' | 'ENDED'
 
 export interface LiveRoom {
   liveId: string
+  totalFanTickets: number | null
   desiredState: RoomState
   assignedInstanceId: string | null
   managingInstanceId: string | null

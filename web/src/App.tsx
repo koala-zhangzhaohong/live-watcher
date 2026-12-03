@@ -55,6 +55,10 @@ function formatHeartbeat(value: number) {
   }).format(new Date(value))
 }
 
+function formatFanTickets(value: number | null) {
+  return value == null ? '-' : new Intl.NumberFormat('zh-CN').format(value)
+}
+
 function roomStateTag(state: LiveRoom['desiredState']) {
   return ({
     RUNNING: <Tag color="success">监听中</Tag>,
@@ -131,6 +135,13 @@ export default function App() {
       ],
       onFilter: (value, room) => room.desiredState === value,
       render: roomStateTag,
+    },
+    {
+      title: '本场总音浪', dataIndex: 'totalFanTickets', width: 130,
+      sorter: (a, b) => (a.totalFanTickets ?? -1) - (b.totalFanTickets ?? -1),
+      render: (value: number | null) => value == null
+        ? <Text type="secondary">暂无</Text>
+        : <Text strong>{formatFanTickets(value)}</Text>,
     },
     {
       title: '监听实例', dataIndex: 'managingInstanceId', width: 220,
@@ -301,6 +312,7 @@ export default function App() {
                     <span>监听实例</span><Tooltip title={room.managingInstanceId}><Text code>{compactId(room.managingInstanceId)}</Text></Tooltip>
                     <span>目标实例</span><Tooltip title={room.assignedInstanceId}><Text>{compactId(room.assignedInstanceId)}</Text></Tooltip>
                     <span>运行状态</span><span>{room.listeningOnThisInstance ? <Tag color="processing">本实例连接</Tag> : room.managingInstanceId ? <Tag color="blue">远端实例管理</Tag> : room.desiredState === 'RUNNING' ? <Tag color="warning">等待分配</Tag> : '-'}</span>
+                    <span>本场总音浪</span><Text strong>{formatFanTickets(room.totalFanTickets)}</Text>
                     <span>记录失效</span><Text>{formatHeartbeat(room.recordExpiresAtEpochMs)}</Text>
                   </div>
                   {room.lastFailureReason && <Button className="room-card-failure" type="link" icon={<InfoCircleOutlined />} onClick={() => setFailureRoom(room)}>查看失败原因（连续 {room.consecutiveFailures} 次）</Button>}
@@ -319,7 +331,7 @@ export default function App() {
               ))}
             </div>
           ) : view === 'rooms' ? (
-            <Table rowKey="liveId" loading={loading} columns={roomColumns} dataSource={summary?.rooms ?? []} pagination={{ pageSize: 20, showSizeChanger: true, showTotal: total => `共 ${total} 个直播间` }} scroll={{ x: 1230 }} />
+            <Table rowKey="liveId" loading={loading} columns={roomColumns} dataSource={summary?.rooms ?? []} pagination={{ pageSize: 20, showSizeChanger: true, showTotal: total => `共 ${total} 个直播间` }} scroll={{ x: 1360 }} />
           ) : compactLayout ? (
             <div className="instance-card-list">
               {(summary?.instances.length ?? 0) === 0 && <Empty description="暂无在线实例" />}
@@ -399,6 +411,7 @@ export default function App() {
             <Text>监听实例：<Text code>{roomDetail.managingInstanceId || '-'}</Text></Text>
             <Text>目标实例：<Text code>{roomDetail.assignedInstanceId || '-'}</Text></Text>
             <Text>连接状态：{roomDetail.listeningOnThisInstance ? '本实例已连接' : '未连接或由其他实例管理'}</Text>
+            <Text>本场总音浪：<Text strong>{formatFanTickets(roomDetail.totalFanTickets)}</Text></Text>
             <Text>不活跃期限：{roomDetail.expiresAtEpochMs ? formatHeartbeat(roomDetail.expiresAtEpochMs) : '-'}</Text>
             {roomDetail.lastFailureReason && <>
               <Text type="secondary">失败原因（连续 {roomDetail.consecutiveFailures} 次）</Text>
